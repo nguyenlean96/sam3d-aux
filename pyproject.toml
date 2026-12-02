@@ -1,0 +1,100 @@
+[project]
+name = "sam3d-aux"
+version = "0.1.0"
+description = "SAM 3D Body's auxiliary models (ViTDet detector, MoGe-2 FOV) served from a Mac on MPS"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+  # Same major line as the CachyOS reference (torch 2.15.0+cu132). macOS
+  # wheels on PyPI ship MPS support; there is no CUDA index to select.
+  "torch>=2.15.0",
+  "torchvision",
+  "numpy>=2",
+  "pillow",
+
+  # --- detectron2 (ViTDet human detector) ---------------------------------
+  "detectron2",
+  # detectron2/model_zoo/model_zoo.py does `import pkg_resources`, which
+  # setuptools >= 81 no longer ships. Being a runtime dep also means the
+  # non-isolated build below uses this same setuptools.
+  "setuptools<81",
+  "wheel",
+  # ViTDet's backbone (detectron2/modeling/backbone/vit.py) imports
+  # timm.models.layers; detectron2 only lists timm under its "all" extra.
+  "timm",
+
+  # --- MoGe-2 (FOV estimator) ---
+  "moge",
+  # Must be a direct dep: [tool.uv.sources] only applies to direct deps.
+  "utils3d-moge",
+]
+
+[tool.uv]
+# Not an installable package yet: sam3d_aux/ arrives in Phase 02.
+package = false
+# macOS-only for now (Phase 01/02 run on the Mac). Keeps the lock from
+# resolving Linux/Windows wheels that nothing here uses.
+environments = ["sys_platform == 'darwin'"]
+# detectron2's setup.py imports torch at module level to build its C++ ops,
+# so it must build against the venv's torch. uv installs everything else
+# first (two-phase install), then builds detectron2.
+no-build-isolation-package = ["detectron2"]
+
+[tool.uv.sources]
+# a1ce2f9 = the commit the CachyOS reference was built from.
+detectron2 = { git = "https://github.com/facebookresearch/detectron2.git", rev = "a1ce2f956a1d2212ad672e3c47d53405c2fe4312" }
+
+# main @ 74fbce0, unchanged since 2026-08-19, so the same code CachyOS got.
+moge = { git = "https://github.com/microsoft/MoGe.git", rev = "74fbce054ebed49800de42d0ad0e83495065719a" }
+utils3d-moge = { git = "https://github.com/EasternJournalist/utils3d-moge.git", rev = "62f09d58509485564e24d5d9f6aac9ee9ebc0c37" }
+
+# detectron2's metadata is dynamic (setup.py), so without this uv would have
+# to build it during resolution, before torch is installed. Copied from
+# install_requires in setup.py at a1ce2f9; keep in sync if the pin moves.
+[[tool.uv.dependency-metadata]]
+name = "detectron2"
+version = "0.6"
+requires-dist = [
+  "Pillow>=7.1",
+  "matplotlib",
+  "pycocotools>=2.0.2",
+  "termcolor>=1.1",
+  "yacs>=0.1.8",
+  "tabulate",
+  "cloudpickle",
+  "tqdm>4.29.0",
+  "tensorboard",
+  "fvcore>=0.1.5,<0.1.6",
+  "iopath>=0.1.7,<0.1.10",
+  "omegaconf>=2.1,<2.4",
+  "hydra-core>=1.1",
+  "black",
+  "packaging",
+]
+
+# MoGe's own pyproject pins torch to its cu130 index ([tool.uv.sources]),
+# which has no macOS wheels and no torch 2.15, and uv honours a git dep's
+# sources. Static metadata here is the project-config form of `--no-deps`.
+# It also drops flex-gemm / pipeline / gradio, which moge.model.v2 never imports.
+[[tool.uv.dependency-metadata]]
+name = "moge"
+version = "3.0.0"
+requires-dist = [
+  "click>=8.3.1",
+  "numpy>=2",
+  "opencv-python-headless",
+  "scipy>=1.8",
+  "pillow",
+  "matplotlib",
+  "trimesh>=4.11",
+  "huggingface-hub",
+  "requests",
+  "tqdm",
+  "torch>=2.4",
+  "torchvision>=0.19",
+  "utils3d-moge",
+]
+
+[tool.uv.extra-build-variables]
+# detectron2 INSTALL.md (macOS): CC=clang CXX=clang++ ARCHFLAGS="-arch x86_64".
+# This Mac is Apple silicon, so arm64.
+detectron2 = { CC = "clang", CXX = "clang++", ARCHFLAGS = "-arch arm64" }

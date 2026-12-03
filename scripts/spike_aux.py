@@ -15,7 +15,6 @@ MPS fallback must be set in the shell, not here (it is read at torch import):
 from __future__ import annotations
 
 import argparse
-import functools
 import os
 import resource
 import sys
@@ -32,8 +31,9 @@ SAM3D_BODY_DIR = Path(
 ).expanduser()
 sys.path.insert(0, str(SAM3D_BODY_DIR))
 
-from tools.build_detector import HumanDetector
-from tools.build_fov_estimator import FOVEstimator
+
+from sam3d_aux.core import detector as det
+from sam3d_aux.core import fov
 
 # CachyOS reference for notebook/images/dancing.jpg (plan 01 baseline table).
 REF_BOX = np.array([729.32, 109.74, 1529.09, 1453.11])
@@ -123,36 +123,19 @@ def main() -> None:
     )
 
     # Load everything first so the memory line reflects both models resident.
-    detector = fov = None
+    det_model = fov_model = None
     if args.only in (None, "detector"):
-        detector, t = timed(
-            lambda: HumanDetector(name="vitdet", device=args.device), args.device
-        )
+        det_model, t = timed(lambda: det.load_detector(args.device), args.device)
         print(f"[detector] load {t:.1f} s")
     if args.only in (None, "fov"):
-        fov, t = timed(
-            lambda: FOVEstimator(name="moge2", device=args.device), args.device
-        )
-        fp16 = resolve_fp16(args.fp16, args.device)
-        # run_moge() calls model.infer(img) with infer's default use_fp16=True,
-        # which crashes on CPU. Shadow the bound method instead of editing the clone.
-        model = fov.fov_estimator
-        model.infer = functools.partial(model.infer, use_fp16=fp16)
-        print(f"[fov] load {t:.1f} s | use_fp16={fp16}")
+        fov_model, t = timed(lambda: fov.load_fov(args.device), args.device)
+        print(f"[fov] load {t:.1f} s | use_fp16={fov.uses_fp16(args.device)}")
     print(f"[mem] after load: {mem_report(args.device)}")
 
-    if detector is not None:
+    if det_model is not None:
         for i in range(args.runs):
-            # Same call as SAM3DBodyEstimator.process_one_image with demo.py's defaults.
             boxes, t = timed(
-                lambda: detector.run_human_detection(
-                    bgr,
-                    det_cat_id=0,
-                    bbox_thr=0.8,
-                    nms_thr=0.3,
-                    default_to_full_image=False,
-                ),
-                args.device,
+                lambda: det.run_detector(det_model, bgr, bbox_thr=0.8), args.device
             )
             print(f"[detector] run {i + 1}: {t:.2f} s")
         print(
@@ -160,11 +143,13 @@ def main() -> None:
         )
         print(f"[detector] {check_box(boxes)}")
 
-    if fov is not None:
+    if fov_model is not None:
         for i in range(args.runs):
-            cam_int, t = timed(lambda: fov.get_cam_intrinsics(rgb), args.device)
+            norm_k, t = timed(
+                lambda: fov.run_fov(fov_model, rgb, args.device), args.device
+            )
             print(f"[fov] run {i + 1}: {t:.2f} s")
-        K = cam_int[0].cpu().numpy()
+        K = fov.pixel_intrinsics(norm_k, h, w)
         print(f"[fov] K:\n{np.array2string(K, precision=2, suppress_small=True)}")
         print(f"[fov] {check_k(K)}")
 

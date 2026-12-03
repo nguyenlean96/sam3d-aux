@@ -26,11 +26,30 @@ dependencies = [
   "moge",
   # Must be a direct dep: [tool.uv.sources] only applies to direct deps.
   "utils3d-moge",
+  
+  # --- service (Phase 02) ---
+  "fastapi>=0.138.0",
+  "uvicorn[standard]>=0.49.0",
+  "python-multipart>=0.0.32",   # FastAPI needs it for UploadFile / Form
+  "typer>=0.25.1",
+  "opencv-python-headless",     # direct now: serve.py decodes with cv2, like demo.py
 ]
 
+[dependency-groups]
+dev = ["pytest>=8.0.0", "httpx"]  # TestClient needs httpx; uv syncs `dev` by default
+
+[tool.setuptools.packages.find]
+include = ["sam3d_aux*"]
+exclude = ["tests*"]
+
+[project.scripts]
+sam3d-aux = "sam3d_aux.cli:app"
+
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
 [tool.uv]
-# Not an installable package yet: sam3d_aux/ arrives in Phase 02.
-package = false
 # macOS-only for now (Phase 01/02 run on the Mac). Keeps the lock from
 # resolving Linux/Windows wheels that nothing here uses.
 environments = ["sys_platform == 'darwin'"]
